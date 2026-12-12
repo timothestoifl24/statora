@@ -20,6 +20,10 @@ spec:
                 name: statora
                 port:
                   name: http
+  # TLS ends at your Ingress controller, so its TLS stack decides whether inbound traffic is safe
+  # from "harvest now, decrypt later". Use a controller built on OpenSSL 3.5+ (ingress-nginx,
+  # HAProxy) or Go 1.24+ (Traefik), which offer the hybrid X25519MLKEM768 key
+  # exchange by default, and don't narrow its curve/group list (ssl-ecdh-curve, curvePreferences).
   tls:
     - hosts:
         - status.example.com
