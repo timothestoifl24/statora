@@ -62,6 +62,8 @@ Statora uses the authorization-code flow with PKCE, state and nonce, and validat
 
 Responses must be signed (assertions by default), and each login can only be completed once.
 
+The SP key only signs login requests; no traffic is encrypted with it. SAML has no post-quantum signatures yet, so use RSA 3072 or larger and rotate the key and certificate when your IdP supports newer algorithms.
+
 ::: tip Locked out?
 Local admins can always use the password form at `/login?local=1`, even with `STATORA_DISABLE_LOCAL_LOGIN=true` or with the form hidden, so a broken identity provider can't lock everyone out.
 :::
