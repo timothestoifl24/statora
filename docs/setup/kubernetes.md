@@ -41,6 +41,8 @@ STATORA_SECURE_COOKIES=true
 
 Then edit `ingress.yaml`: set your host, and uncomment `ingressClassName` and the cert-manager annotation if you use them.
 
+TLS ends at your Ingress controller, not in Statora. To protect traffic recorded today from future quantum computers, use a controller built on OpenSSL 3.5 or later, or Go 1.24 or later: both offer the hybrid post-quantum key exchange X25519MLKEM768 by default. Leave its curve list (`ssl-ecdh-curve`, `curvePreferences` and the like) at the default, since pinning it drops that group.
+
 ## 3. Deploy
 
 ```bash

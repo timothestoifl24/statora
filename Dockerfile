@@ -66,6 +66,28 @@ ENV PATH="/app/.venv/bin:$PATH" \
     STATORA_PORT=8000 \
     FORWARDED_ALLOW_IPS="127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
 
+# Post-quantum key exchange on outbound TLS: OpenSSL 3.5 and later offer the hybrid X25519MLKEM768
+# group by default, and Statora never overrides the TLS groups. Fail the build if any OpenSSL the
+# image uses is older: Python's own (stdlib ssl: HTTP, SQL, LDAP, OIDC and SAML metadata fetches),
+# the one in the cryptography wheel (pyOpenSSL) and the system libcrypto (xmlsec, for SAML).
+RUN python - <<'PY'
+import ctypes, ssl, sys
+from cryptography.hazmat.backends.openssl import backend
+
+MIN = 0x30500000  # OpenSSL 3.5.0
+libcrypto = ctypes.CDLL("libcrypto.so.3")
+libcrypto.OpenSSL_version_num.restype = ctypes.c_ulong
+found = {
+    "python ssl": ssl.OPENSSL_VERSION_NUMBER,
+    "cryptography": backend.openssl_version_number(),
+    "system libcrypto": libcrypto.OpenSSL_version_num(),
+}
+for name, number in found.items():
+    print(f"{name}: OpenSSL {number:#x}")
+old = [name for name, number in found.items() if number < MIN]
+sys.exit(f"OpenSSL older than 3.5 (no ML-KEM key exchange): {', '.join(old)}" if old else 0)
+PY
+
 USER statora
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
