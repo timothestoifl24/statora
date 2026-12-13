@@ -146,54 +146,46 @@ def og_image(logo_svg_inner: str) -> str:
 
 
 def social_preview() -> str:
-    """GitHub social preview (1280x640): light card, centred, everything inside a 40 px margin."""
-    title, _ = wordmark_path("Statora", 84)
-    _, title_w = wordmark_path("Statora", 84)
-    lines = [
-        ("Self-hosted uptime monitoring", 394),
-        ("with public status pages for your users.", 438),
-    ]
+    """GitHub social preview (1280x640): dark card, wordmark and tagline left, app tile right.
+
+    Everything meaningful stays inside a 80 px margin: GitHub crops the card to other aspect
+    ratios when it unfurls it.
+    """
+    size, x0, base = 170, 96, 306
+    word, word_w = wordmark_path("Statora", size)
+    _, s_w = wordmark_path("S", size)
+    dot_r = size * 0.095
+    dot_x = x0 + word_w + dot_r * 2.6
+    lines = ["Self-hosted uptime monitoring", "with public status pages"]
     body = ""
-    for text, y in lines:
-        path, w = wordmark_path(text, 31, weight=500, tracking=0)
-        body += f'  <path transform="translate({(1280 - w) / 2:.1f} {y})" fill="#475569" d="{path}"/>\n'
-
-    chip, chip_w = wordmark_path("All systems operational", 24, weight=700, tracking=0)
-    dot_r, pad, gap = 8, 26, 14
-    pill_w = pad + dot_r * 2 + gap + chip_w + pad
-    pill_x = (1280 - pill_w) / 2
-    feat, feat_w = wordmark_path("Docker · PostgreSQL · Redis", 24, weight=600, tracking=0)
+    for i, text in enumerate(lines):
+        path, _ = wordmark_path(text, 40, weight=500, tracking=0)
+        body += f'  <path transform="translate({x0} {base + 88 + i * 54})" fill="#E8F0F8" d="{path}"/>\n'
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="Statora: self-hosted uptime monitoring with public status pages">
-  <!-- GitHub social preview. 1280x640 is what GitHub renders best; the card gets cropped to other
-       aspect ratios when unfurled, so everything meaningful stays inside a 40 px margin. -->
+  <!-- GitHub social preview. Dark card with the wordmark and tagline on the left and the app tile
+       on the right, in a soft glow. The "S" and the live dot carry the brand colours. -->
   <defs>{GRADIENT}
-    <linearGradient id="bar" x1="0" y1="0" x2="1280" y2="0" gradientUnits="userSpaceOnUse">
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="{BLUE}" stop-opacity=".38"/><stop offset="1" stop-color="{NAVY}" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="s" x1="0" y1="0" x2="{s_w:.1f}" y2="0" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="{TEAL}"/><stop offset="1" stop-color="{BLUE}"/>
     </linearGradient>
-    <linearGradient id="t" x1="0" y1="0" x2="{title_w:.1f}" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="{TEAL}"/><stop offset="1" stop-color="{BLUE}"/>
-    </linearGradient>
+    <clipPath id="first"><rect x="-10" y="{-size}" width="{s_w + 10:.1f}" height="{size * 1.5:.0f}"/></clipPath>
   </defs>
-  <rect width="1280" height="640" fill="#ffffff"/>
-  <!-- Brand bar along the bottom survives cropping better than a full-bleed background. -->
-  <rect y="624" width="1280" height="16" fill="url(#bar)"/>
-  <rect y="624" width="160" height="16" fill="{LIVE}"/>
+  <rect width="1280" height="640" fill="{NAVY}"/>
+  <circle cx="1000" cy="320" r="300" fill="url(#glow)"/>
 
-  <g transform="translate(576 76) scale(2)">
+  <g transform="translate(860 180) scale(4.375)">
     <rect width="64" height="64" rx="15" fill="url(#g)"/>
     {mark_group("#fff", "#fff", "url(#g)")}
   </g>
 
-  <path transform="translate({(1280 - title_w) / 2:.1f} 332)" fill="url(#t)" d="{title}"/>
-{body}
-  <!-- A status chip: the one thing a status page says, and a nod to the live dot in the mark. -->
-  <rect x="{pill_x:.1f}" y="476" width="{pill_w:.1f}" height="52" rx="26" fill="#ECFDF5" stroke="#BBF0D6" stroke-width="2"/>
-  <circle cx="{pill_x + pad + dot_r:.1f}" cy="502" r="{dot_r + 5}" fill="{LIVE}" opacity=".25"/>
-  <circle cx="{pill_x + pad + dot_r:.1f}" cy="502" r="{dot_r}" fill="{LIVE}"/>
-  <path transform="translate({pill_x + pad + dot_r * 2 + gap:.1f} 510)" fill="{NAVY}" d="{chip}"/>
-
-  <path transform="translate({(1280 - feat_w) / 2:.1f} 580)" fill="{BLUE}" d="{feat}"/>
-</svg>
+  <path transform="translate({x0} {base})" fill="#fff" d="{word}"/>
+  <path transform="translate({x0} {base})" fill="url(#s)" clip-path="url(#first)" d="{word}"/>
+  <circle cx="{dot_x:.1f}" cy="{base - dot_r:.1f}" r="{dot_r * 1.7:.1f}" fill="{LIVE}" opacity=".2"/>
+  <circle cx="{dot_x:.1f}" cy="{base - dot_r:.1f}" r="{dot_r:.1f}" fill="{LIVE}"/>
+{body}</svg>
 """
 
 
