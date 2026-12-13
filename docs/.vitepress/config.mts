@@ -32,6 +32,8 @@ export default defineConfig({
   description,
   cleanUrls: true,
   lastUpdated: true,
+  // Dark by default, like the other timothestoifl24.dev sites; the nav switch still offers light.
+  appearance: 'dark',
   sitemap: {
     hostname: `${site}${base}`,
     // These pages only forward their old URLs to where the content moved.
@@ -44,11 +46,14 @@ export default defineConfig({
     ['link', { rel: 'icon', href: `${base}brand/favicon.svg`, type: 'image/svg+xml' }],
     ['link', { rel: 'icon', href: `${base}brand/favicon.ico`, sizes: '32x32' }],
     ['link', { rel: 'apple-touch-icon', href: `${base}brand/apple-touch-icon.png` }],
-    ['meta', { name: 'theme-color', content: '#1f6feb' }],
+    ['meta', { name: 'theme-color', content: '#0f1726' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'Statora' }],
-    ['meta', { property: 'og:image', content: `${site}/brand/og-image.png` }],
+    ['meta', { property: 'og:url', content: `${site}${base}` }],
+    ['meta', { property: 'og:description', content: description }],
+    ['meta', { property: 'og:image', content: `${site}${base}brand/og-image.png` }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:image', content: `${site}${base}brand/og-image.png` }],
     // Ko-fi "Support me" button, in the brand blue. It draws into <body>, so wait for the page to load.
     ['script', { src: 'https://storage.ko-fi.com/cdn/scripts/overlay-widget.js', defer: '' }],
     [

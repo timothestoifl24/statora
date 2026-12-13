@@ -2,7 +2,8 @@
 
     uv run --no-project --with resvg-py --with pillow --with fonttools --with uharfbuzz python assets/make_brand.py
 
-Writes everything to assets/ and copies the files the app serves to src/statora/static/brand/.
+Writes everything to assets/, copies the files the app serves to src/statora/static/brand/ and
+the docs site's set to docs/public/brand/.
 """
 
 import io
@@ -20,6 +21,7 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE
+DOCS = HERE.parent / "docs" / "public" / "brand"
 WEB = HERE.parent / "src" / "statora" / "static" / "brand"
 # Manrope (SIL Open Font License, see fonts/OFL.txt); the wordmark is converted to outlines.
 FONT = HERE / "fonts" / "Manrope-Variable.ttf"
@@ -96,6 +98,27 @@ def horizontal_logo(text_color: str, dot_ring: str = "#fff", style: str = "") ->
   <rect width="64" height="64" rx="15" fill="url(#g)"/>
   {mark_group("#fff", "#fff", "url(#g)")}
   <path class="wordmark" transform="translate({mark + gap} 48)" fill="{text_color}" d="{path}"/>
+</svg>
+"""
+
+
+def mono_logo(color: str) -> str:
+    """One-colour logo: the tile, ring, pulse and live dot are cut out of a solid tile, so the
+    file needs a single ink and works for badges, stamps and print (navy or white)."""
+    path, width = wordmark_path("Statora", 46)
+    total = 64 + 14 + width
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {total:.1f} 64" role="img" aria-label="Statora">
+  <defs>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <rect width="64" height="64" fill="#fff"/>
+      <circle cx="32" cy="32" r="19" fill="none" stroke="#000" stroke-width="4.5"/>
+      <path d="{PULSE}" fill="none" stroke="#000" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="45.4" cy="18.6" r="9.2" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="{color}" mask="url(#cut)"/>
+  <circle cx="45.4" cy="18.6" r="6.2" fill="{color}"/>
+  <path class="wordmark" transform="translate(78 48)" fill="{color}" d="{path}"/>
 </svg>
 """
 
@@ -208,6 +231,8 @@ def main() -> None:
         "statora-logo-dark.svg": horizontal_logo("#ffffff"),
         "statora-logo-auto.svg": adaptive_logo(),
         "statora-logo-gradient.svg": gradient_logo(),
+        "statora-logo-mono.svg": mono_logo(NAVY),
+        "statora-logo-mono-white.svg": mono_logo("#ffffff"),
         "statora-og.svg": og_image(""),
         "social-preview.svg": social_preview(),
     }
@@ -234,7 +259,7 @@ def main() -> None:
     render(files["statora-og.svg"], 1200, 630).convert("RGB").save(OUT / "png" / "og-image.png")
     render(files["social-preview.svg"], 1280, 640).convert("RGB").save(OUT / "social-preview.png")
     write_web_assets(files)
-    print("written to", OUT, "and", WEB)
+    print("written to", OUT, WEB, "and", DOCS)
 
 
 def write_web_assets(files: dict[str, str]) -> None:
@@ -254,6 +279,25 @@ def write_web_assets(files: dict[str, str]) -> None:
     }
     for name, src in copies.items():
         shutil.copyfile(src, WEB / name)
+    # The docs site (GitHub Pages) serves its own copy from docs/public/brand.
+    DOCS.mkdir(parents=True, exist_ok=True)
+    docs_copies = {
+        "favicon.svg": OUT / "statora-favicon.svg",
+        "favicon.ico": OUT / "favicon.ico",
+        "apple-touch-icon.png": OUT / "png" / "apple-touch-icon.png",
+        "icon-512.png": OUT / "png" / "icon-512.png",
+        "icon.svg": OUT / "statora-icon.svg",
+        "mark.svg": OUT / "statora-mark.svg",
+        "logo.svg": OUT / "statora-logo.svg",
+        "logo-dark.svg": OUT / "statora-logo-dark.svg",
+        "logo-auto.svg": OUT / "statora-logo-auto.svg",
+        "logo-mono.svg": OUT / "statora-logo-mono.svg",
+        "logo-mono-white.svg": OUT / "statora-logo-mono-white.svg",
+        "og-image.png": OUT / "png" / "og-image.png",
+        "social-preview.png": OUT / "social-preview.png",
+    }
+    for name, src in docs_copies.items():
+        shutil.copyfile(src, DOCS / name)
     manifest = {
         "name": "Statora",
         "short_name": "Statora",

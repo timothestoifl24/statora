@@ -32,7 +32,7 @@ const page = computed(() => route.path.slice(site.value.base.length))
 <style scoped>
 .channel-switch {
   display: inline-flex;
-  margin-left: 16px;
+  margin: 0 12px;
   border: 1px solid var(--vp-c-divider);
   border-radius: 8px;
   padding: 2px;

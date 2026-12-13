@@ -1,24 +1,27 @@
 <p align="center">
   <img src="assets/statora-logo-gradient.svg" alt="Statora" height="72">
   <br><br>
+  <strong>Self-hosted uptime monitoring and public status pages, from one container.</strong>
+  <br><br>
   <a href="https://github.com/timothestoifl24/statora/releases/latest"><img src="https://img.shields.io/github/v/release/timothestoifl24/statora?style=for-the-badge&label=version&color=1f6feb&logo=github&logoColor=white" alt="Latest release"></a>
   <a href="https://hub.docker.com/r/timothestoifl24/statora"><img src="https://img.shields.io/docker/pulls/timothestoifl24/statora?style=for-the-badge&color=12b5a0&logo=docker&logoColor=white" alt="Docker pulls"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/timothestoifl24/statora?style=for-the-badge&color=0b1f33" alt="License"></a>
+  <a href="https://github.com/timothestoifl24/statora/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/timothestoifl24/statora/pages.yml?branch=main&style=for-the-badge&label=docs&color=0b1f33&logo=readthedocs&logoColor=white" alt="Docs build"></a>
+  <br><br>
+  <a href="https://statora.timothestoifl24.dev/setup/"><strong>Set it up</strong></a> &nbsp;·&nbsp;
+  <a href="https://statora.timothestoifl24.dev/guide/">Guide</a> &nbsp;·&nbsp;
+  <a href="https://statora.timothestoifl24.dev/screenshots">Screenshots</a> &nbsp;·&nbsp;
+  <a href="https://statora.timothestoifl24.dev/dev/">Development docs</a>
 </p>
 
-Statora is self-hosted uptime monitoring with public status pages. It comes as one container image,
-plus PostgreSQL and Redis: watch your services, group them the way they really depend on each other,
-and tell your users what's going on.
-
-- [Quick Setup](#-quick-setup)
-- [Full Setup](https://statora.timothestoifl24.dev/setup/)
-- [Guide](https://statora.timothestoifl24.dev/guide/)
-- [Screenshots](https://statora.timothestoifl24.dev/screenshots)
+Statora checks your websites, APIs and servers around the clock, groups them into the services your
+users depend on, and keeps everyone informed with branded status pages, incident updates and
+maintenance notices. It is one container image, plus PostgreSQL and Redis.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/status-page-dark.webp">
-    <img src="docs/public/screenshots/status-page-light.webp" alt="Statora status page" width="820">
+    <img src="docs/public/screenshots/status-page-light.webp" alt="A Statora status page with an active incident, a maintenance notice and 120-day uptime bars" width="820">
   </picture>
 </p>
 
