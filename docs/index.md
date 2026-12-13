@@ -25,31 +25,54 @@ features:
   - icon: 🩺
     title: HTTP, TCP, ping, DNS and SQL
     details: Status codes, keywords, headers and TLS for HTTP; open ports; ICMP without root; any DNS record with an expected value; SQL queries against PostgreSQL, MySQL, SQL Server and Oracle. Retries and a latency threshold for "degraded" on every check.
+    link: /guide/monitors
+    linkText: Monitor types
   - icon: 🧩
     title: Stacks and redundancy groups
     details: A stack is only up when every part is. A redundancy group stays up while enough nodes are, and says "degraded" when one drops out. Groups nest, and react the moment a member changes.
+    link: /guide/groups
+    linkText: How groups work
   - icon: 📣
     title: Status pages people trust
     details: As many public pages as you need, with 90-day uptime bars, expandable components, a light/dark switch and your own accent colour. Server-rendered, fast, and working without JavaScript.
+    link: /guide/status-pages
+    linkText: Status pages
   - icon: 🛠️
     title: Incidents and maintenance
     details: Incident timelines written in Markdown, scheduled maintenance that never counts as downtime, and internal ticket or change numbers from your ITSM tool right next to them.
+    link: /guide/incidents
+    linkText: Incidents & maintenance
   - icon: 🔐
     title: Sign in the way you already do
     details: Local accounts, LDAP / Active Directory, OpenID Connect (Keycloak, Entra ID, Google, Authentik…) and SAML 2.0, with users created on first login and groups mapped to roles.
+    link: /guide/authentication
+    linkText: Add a provider
   - icon: 🤖
     title: An API made for automation
     details: OpenAPI 3.1 with Swagger UI, stable operation IDs and scoped API tokens. Every resource can be listed, created, updated and deleted, from scripts, CI or any API client.
+    link: /guide/api
+    linkText: API & automation
   - icon: 📦
     title: One container, your database
     details: The app ships as a single image; PostgreSQL and Redis run beside it. Runs as non-root on a read-only filesystem, with migrations that apply themselves on start-up.
+    link: /setup/docker
+    linkText: Docker / Podman
   - icon: ⚖️
     title: Scales sideways
     details: Run as many replicas as you like. They all serve the UI and API, and a Redis leader lock makes sure exactly one of them runs the checks.
+    link: /setup/advanced-config
+    linkText: Advanced config
   - icon: 🎛️
     title: An admin panel you'll actually like
     details: Built on Tabler, with live dashboards, latency charts, a drag-free page builder, a two-column member picker and dark mode.
+    link: /screenshots
+    linkText: See the panel
 ---
+
+<script setup>
+// Raw HTML is not rewritten for the /dev/ build the way Markdown links are.
+import { withBase } from 'vitepress'
+</script>
 
 <div class="home-section">
 
@@ -57,11 +80,11 @@ features:
 
 <div class="home-preview">
   <figure class="shot">
-    <img src="/screenshots/status-page-light.webp" alt="Public status page with an active incident, maintenance notice and uptime bars" loading="lazy">
+    <img :src="withBase('/screenshots/status-page-light.webp')" alt="Public status page with an active incident, maintenance notice and uptime bars" width="2160" height="1350" loading="lazy">
     <figcaption>The public status page: overall state, incidents, maintenance and 90 days of history.</figcaption>
   </figure>
   <figure class="shot">
-    <img src="/screenshots/dashboard.webp" alt="Admin dashboard listing monitors with their recent checks, uptime and latency" loading="lazy">
+    <img :src="withBase('/screenshots/dashboard.webp')" alt="Admin dashboard listing monitors with their recent checks, uptime and latency" width="2160" height="1350" loading="lazy">
     <figcaption>The admin dashboard refreshes itself, so it can stay open on a wall screen.</figcaption>
   </figure>
 </div>
