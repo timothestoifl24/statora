@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from statora.config import get_settings
 from statora.db.base import utcnow
 from statora.db.models import AuthProvider, AuthProviderType, User, UserRole
+from statora.services import app_settings
 
 from . import passwords
 from .providers import ldap
@@ -65,10 +66,9 @@ async def authenticate_local(session: AsyncSession, username: str, password: str
             func.lower(User.username) == username.strip().lower(), User.auth_provider_id.is_(None)
         )
     )
-    if not passwords.verify_password(password, user.password_hash if user else None):
-        return None
-    assert user is not None
-    if not user.active:
+    # Verify even without a user (against a dummy hash), so the response time doesn't reveal names.
+    verified = passwords.verify_password(password, user.password_hash if user else None)
+    if user is None or not verified or not user.active:
         return None
     if passwords.needs_rehash(user.password_hash):
         user.password_hash = passwords.hash_password(password)
@@ -83,6 +83,17 @@ async def enabled_providers(
     if type_:
         query = query.where(AuthProvider.type == type_)
     return list((await session.scalars(query)).all())
+
+
+async def local_form_hidden(session: AsyncSession, providers: list[AuthProvider]) -> bool:
+    """The admin chose to hide the local sign-in form, and there is another way to sign in.
+
+    Without an enabled provider the form always shows, so nobody gets locked out. LDAP accounts
+    sign in through the same form, so it also stays while an LDAP provider is enabled.
+    """
+    if not providers or any(p.type == AuthProviderType.LDAP for p in providers):
+        return False
+    return bool(await app_settings.get(session, app_settings.HIDE_LOCAL_LOGIN, False))
 
 
 async def authenticate_password(session: AsyncSession, username: str, password: str) -> User:
@@ -111,3 +122,15 @@ async def _is_local_admin(session: AsyncSession, username: str) -> bool:
             )
         )
     )
+
+
+# ---------------------------------------------------------------- first-run setup
+
+
+async def needs_setup(session: AsyncSession) -> bool:
+    """A fresh instance without any user: the first visitor creates the initial admin."""
+    return await session.scalar(select(User.id).limit(1)) is None
+
+
+async def initial_admin(session: AsyncSession) -> User | None:
+    return await session.scalar(select(User).where(User.is_initial_admin))

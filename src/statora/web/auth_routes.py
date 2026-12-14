@@ -1,21 +1,38 @@
 """Browser login: local/LDAP form, OIDC and SAML single sign-on, logout."""
 
-import json
 import logging
 import secrets
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse, Response
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from statora import cache
-from statora.auth import ratelimit
+from statora.auth import passwords, ratelimit
 from statora.auth.providers import oidc, saml
 from statora.auth.providers.base import AuthError
-from statora.auth.service import authenticate_password, enabled_providers, provision_user
+from statora.auth.service import (
+    authenticate_password,
+    enabled_providers,
+    local_form_hidden,
+    needs_setup,
+    provision_user,
+)
 from statora.config import get_settings
-from statora.db.models import AuthProvider, AuthProviderType
-from statora.web.deps import get_session, local_path, login_user, not_found, optional_user, verify_csrf
+from statora.db.models import AuthProvider, AuthProviderType, User, UserRole
+from statora.schemas.users import UserCreate
+from statora.web.admin.common import error_messages
+from statora.web.deps import (
+    get_session,
+    local_path,
+    login_user,
+    logout_user,
+    not_found,
+    optional_user,
+    verify_csrf,
+)
 from statora.web.templating import templates
 
 log = logging.getLogger(__name__)
@@ -30,16 +47,21 @@ def _relay_key(relay: str) -> str:
 
 async def _render_login(request: Request, session: AsyncSession, error: str | None = None, status: int = 200):
     providers = await enabled_providers(session)
+    has_ldap = any(p.type == AuthProviderType.LDAP for p in providers)
+    # /login?local=1 always shows the form: the way back in when the identity provider is down.
+    forced = request.query_params.get("local") == "1"
+    hidden = not forced and await local_form_hidden(session, providers)
     return templates.TemplateResponse(
         request,
         "auth/login.html",
         {
             "error": error,
             "next": local_path(request.query_params.get("next")),
-            "show_password_form": not get_settings().disable_local_login
-            or any(p.type == AuthProviderType.LDAP for p in providers),
+            "show_password_form": not hidden
+            and (not get_settings().disable_local_login or has_ldap or forced),
             "sso_providers": [p for p in providers if p.type != AuthProviderType.LDAP],
-            "has_ldap": any(p.type == AuthProviderType.LDAP for p in providers),
+            "has_ldap": has_ldap,
+            "local_forced": forced,
         },
         status_code=status,
     )
@@ -51,6 +73,8 @@ async def login_page(
 ):
     if user is not None:
         return RedirectResponse(local_path(request.query_params.get("next")), status_code=303)
+    if await needs_setup(session):
+        return RedirectResponse("/setup", status_code=303)
     return await _render_login(request, session)
 
 
@@ -63,8 +87,8 @@ async def login_submit(
     session: AsyncSession = Depends(get_session),
 ):
     client_ip = request.client.host if request.client else "unknown"
-    keys = (f"ip:{client_ip}", f"user:{username.strip().lower()}")
-    if not await ratelimit.hit(*keys):
+    keys = ratelimit.login_keys(client_ip, username)
+    if not await ratelimit.hit(keys):
         return await _render_login(
             request, session, "Too many login attempts. Try again in a few minutes.", 429
         )
@@ -73,14 +97,64 @@ async def login_submit(
     except AuthError as exc:
         await session.commit()
         return await _render_login(request, session, str(exc), 401)
-    await ratelimit.reset(keys[1])
-    login_user(request, user)
+    await ratelimit.succeeded(keys)
+    await login_user(request, user)
     return RedirectResponse(local_path(next), status_code=303)
+
+
+# ---------------------------------------------------------------- first-run setup
+
+
+def _render_setup(request: Request, values: dict, errors: list[str] | None = None, status: int = 200):
+    return templates.TemplateResponse(
+        request, "auth/setup.html", {"values": values, "errors": errors or []}, status_code=status
+    )
+
+
+@router.get("/setup")
+async def setup_page(request: Request, session: AsyncSession = Depends(get_session)):
+    if not await needs_setup(session):
+        return RedirectResponse("/login", status_code=303)
+    return _render_setup(request, {"username": "admin"})
+
+
+@router.post("/setup", dependencies=[Depends(verify_csrf)])
+async def setup_submit(request: Request, session: AsyncSession = Depends(get_session)):
+    if not await needs_setup(session):
+        return RedirectResponse("/login", status_code=303)
+    form = await request.form()
+    values = {
+        "username": str(form.get("username", "")).strip(),
+        "email": str(form.get("email", "")).strip() or None,
+        "display_name": str(form.get("display_name", "")).strip() or None,
+        "password": str(form.get("password", "")),
+        "role": UserRole.ADMIN,
+    }
+    try:
+        data = UserCreate.model_validate(values)
+        if data.password != form.get("password_confirm"):
+            raise ValueError("The passwords don't match")
+    except (ValidationError, ValueError) as exc:
+        return _render_setup(request, values, error_messages(exc), 422)
+    user = User(
+        **data.model_dump(exclude={"password"}),
+        password_hash=passwords.hash_password(data.password),
+        is_initial_admin=True,
+    )
+    session.add(user)
+    try:
+        await session.commit()
+    except IntegrityError:
+        # Someone else finished the setup a moment earlier.
+        await session.rollback()
+        return RedirectResponse("/login", status_code=303)
+    await login_user(request, user)
+    return RedirectResponse("/admin", status_code=303)
 
 
 @router.post("/logout", dependencies=[Depends(verify_csrf)])
 async def logout(request: Request):
-    request.session.clear()
+    await logout_user(request)
     return RedirectResponse("/login", status_code=303)
 
 
@@ -118,7 +192,7 @@ async def oidc_callback(provider_id: int, request: Request, session: AsyncSessio
     except AuthError as exc:
         return await _render_login(request, session, str(exc), 401)
     await session.commit()
-    login_user(request, user)
+    await login_user(request, user)
     return RedirectResponse(local_path(flow.get("next") if flow else None), status_code=303)
 
 
@@ -145,10 +219,9 @@ async def saml_acs(provider_id: int, request: Request, session: AsyncSession = D
     provider = await _provider(session, provider_id, AuthProviderType.SAML)
     form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
     relay = form.get("RelayState", "")
-    state = await cache.get_redis().getdel(_relay_key(relay)) if relay else None
+    state = await cache.pop_json(_relay_key(relay)) if relay else None
     if state is None:
         return await _render_login(request, session, "SAML login expired or was not started here", 400)
-    state = json.loads(state)
     if state.get("pid") != provider_id:
         return await _render_login(request, session, "SAML response for a different provider", 400)
     try:
@@ -157,7 +230,7 @@ async def saml_acs(provider_id: int, request: Request, session: AsyncSession = D
     except AuthError as exc:
         return await _render_login(request, session, str(exc), 401)
     await session.commit()
-    login_user(request, user)
+    await login_user(request, user)
     return RedirectResponse(local_path(state.get("next")), status_code=303)
 
 

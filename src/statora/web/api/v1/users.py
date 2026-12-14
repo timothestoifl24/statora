@@ -19,7 +19,15 @@ from statora.schemas.users import (
     UserRead,
     UserUpdate,
 )
-from statora.web.deps import ApiError, Principal, api_principal, api_role, get_session, not_found
+from statora.web.deps import (
+    ApiError,
+    Principal,
+    api_principal,
+    api_role,
+    end_user_sessions,
+    get_session,
+    not_found,
+)
 
 auth = APIRouter(prefix="/auth", tags=["auth"])
 users = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(api_role(UserRole.ADMIN))])
@@ -45,15 +53,15 @@ async def create_token_with_credentials(
     data: TokenRequest, request: Request, session: AsyncSession = Depends(get_session)
 ):
     client_ip = request.client.host if request.client else "unknown"
-    keys = (f"ip:{client_ip}", f"user:{data.username.strip().lower()}")
-    if not await ratelimit.hit(*keys):
+    keys = ratelimit.login_keys(client_ip, data.username)
+    if not await ratelimit.hit(keys):
         raise ApiError(429, "rate_limited", "Too many login attempts; try again later")
     try:
         user = await authenticate_password(session, data.username, data.password)
     except AuthError as exc:
         await session.commit()
         raise ApiError(401, "invalid_credentials", str(exc)) from exc
-    await ratelimit.reset(keys[1])
+    await ratelimit.succeeded(keys)
     issued = await tokens.issue_token(session, user, data.name, data.scopes, _expiry(data.expires_in))
     await session.commit()
     return _issued(issued)
@@ -146,13 +154,20 @@ async def update_user(
         changes.get("active") is False or changes.get("role", "admin") != "admin"
     ):
         raise ApiError(400, "self_lockout", "You can't demote or disable your own account")
+    if user.is_initial_admin and (changes.get("active") is False or changes.get("role", "admin") != "admin"):
+        raise ApiError(400, "initial_admin", "The initial admin can't be demoted or disabled")
     if "password" in changes:
         if not user.is_local:
             raise ApiError(400, "external_user", "Passwords of external users are managed by their provider")
         user.password_hash = passwords.hash_password(changes.pop("password"))
+        password_changed = True
+    else:
+        password_changed = False
     for field, value in changes.items():
         setattr(user, field, value)
     await session.commit()
+    if password_changed:
+        await end_user_sessions(user.id)  # web sessions; API tokens stay valid until revoked
     return user
 
 
@@ -163,6 +178,8 @@ async def delete_user(
     if user_id == principal.user.id:
         raise ApiError(400, "self_lockout", "You can't delete your own account")
     user = await session.get(User, user_id)
+    if user is not None and user.is_initial_admin:
+        raise ApiError(400, "initial_admin", "The initial admin can't be deleted")
     if user is not None:
         await session.delete(user)
         await session.commit()

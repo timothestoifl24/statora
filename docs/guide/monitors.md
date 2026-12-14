@@ -1,6 +1,6 @@
 # Monitors
 
-A monitor runs one check on a schedule. Create one under **Monitors → New monitor**, or with `POST /api/v1/monitors`.
+A monitor runs one check on a schedule. Create one under **Monitors → New monitor** (or press <kbd>n</kbd> on the monitor list), or with `POST /api/v1/monitors`. The form opens in a dialog over the list.
 
 ## Common settings
 
@@ -12,13 +12,22 @@ A monitor runs one check on a schedule. Create one under **Monitors → New moni
 | Degraded above | none | Responses slower than this (ms) report *degraded* instead of *up*. |
 | Active | on | Paused monitors keep their history but aren't checked. |
 
+## Icon and link
+
+Under **Appearance** a monitor can get:
+
+- an **icon**: pick one of the bundled Font Awesome icons (brand logos included), upload an image (PNG, JPEG, WebP, GIF, ICO or SVG, up to 256 KB and 2048 × 2048 px), or paste an https image URL. In the API this is `icon`: `fa:brands:github`, an upload's `media:<sha256>` from `POST /api/v1/media`, or an https URL. Uploads are re-encoded (raster images become a PNG of at most 256 px) and SVGs are cleaned of scripts and other active content;
+- a **link** (`link_url`) to the app behind the monitor: an http(s) URL without a user name or password.
+
+Both show in the monitor list and on every status page that includes the monitor. There, the component name links to the app.
+
 ## HTTP(S)
 
 Requests a URL and checks the answer.
 
-- **Method**: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, optionally with headers (JSON) and a body.
+- **Method**: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, optionally with headers (JSON) and a body. Header values and the body often hold credentials, so they are stored encrypted. Editors and admins see them; viewers only see the header names, in the UI and the API.
 - **Accepted status codes**: codes and ranges, for example `200-299, 301`.
-- **Keyword**: text that must appear in the response. Tick *Down if keyword is found* to invert it, for example to alert on `maintenance mode`.
+- **Keyword**: text that must appear in the response. Tick *Down if keyword is found* to invert it, for example to alert on `maintenance mode`. Only the first 1 MiB of the response is searched; without a keyword the body isn't downloaded at all, and the response time is measured until the status line and headers arrive.
 - **Follow redirects** and **verify TLS certificate**: both on by default.
 
 ## TCP
@@ -48,7 +57,7 @@ Connects to a database, runs a query and optionally checks the result. The targe
 | Microsoft SQL Server | 1433 | Also Azure SQL. |
 | Oracle | 1521 | **Database** is the service name, for example `FREEPDB1`. No Oracle Client needed. |
 
-- **Database, user name, password**: the password is stored encrypted. After saving it is never shown again or returned by the API; leave the field empty when editing to keep it.
+- **Database, user name, password**: the password is stored encrypted. After saving it is never shown again or returned by the API; leave the field empty when editing to keep it. The stored password only stays with the server it was entered for: when you change the host, engine, port or TLS settings, or clone the monitor to another server, enter it again.
 - **Query**: `SELECT 1` by default (`SELECT 1 FROM DUAL` on Oracle). At most 1,000 rows are read.
 - **Expected value**: compared with the first column of the first row as text, either *equals* or *contains*. Booleans read as `true` and `false`; enter `NULL` to expect a NULL value.
 - **Minimum rows**: down when the query returns fewer rows, for example to alert when a queue table is empty.
@@ -73,7 +82,8 @@ The query runs in a read-only transaction that is always rolled back: PostgreSQL
 
 ## What you see
 
-- The **dashboard** shows every monitor with its last 30 checks, 24-hour uptime and latency, and refreshes itself every 15 seconds.
+- The **dashboard** shows how many monitors are up, then every monitor with its last 30 checks, 24-hour uptime and latency, failing ones first. It refreshes itself every 15 seconds. Search with <kbd>/</kbd>, filter by problems or type, and expand groups to see their members.
+- The **tile view** (the grid button above the list) shows the same monitors as tiles; `/admin?kiosk=1` shows them full screen without the sidebar, for a wallboard.
 - Each row on the dashboard has an options menu (<kbd>⋮</kbd>, for editors and admins) to **pause or resume** the monitor without leaving the list, **clone** it, or edit it.
 - The **detail page** adds a 24-hour latency chart, the list of status changes, uptime over 24 h and 30 days, and the groups the monitor belongs to. It refreshes itself too.
 

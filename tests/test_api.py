@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+import httpx
 import pytest
 from openapi_spec_validator import validate
 
@@ -67,6 +68,10 @@ async def test_unauthenticated_and_invalid_tokens(client):
     assert (await client.get("/api/v1/monitors")).json()["code"] == "unauthenticated"
     bad = await client.get("/api/v1/monitors", headers={"Authorization": "Bearer st_nope_nope"})
     assert bad.status_code == 401 and bad.json()["code"] == "invalid_token"
+    # Random tokens leave nothing behind in Redis.
+    for i in range(5):
+        await client.get("/api/v1/monitors", headers={"Authorization": f"Bearer st_nope_{i}"})
+    assert not [key async for key in cache.get_redis().scan_iter(match="statora:token:*")]
 
 
 async def test_read_scope_cannot_write(client):
@@ -107,6 +112,56 @@ async def test_login_rate_limit(client):
         for _ in range(11)
     ]
     assert codes[:10] == [401] * 10 and codes[10] == 429
+
+
+def _client_at(app, ip: str) -> httpx.AsyncClient:
+    transport = httpx.ASGITransport(app=app, client=(ip, 40000))
+    return httpx.AsyncClient(transport=transport, base_url="http://testserver")
+
+
+async def test_one_client_cannot_lock_someone_else_out(app):
+    from statora.auth import ratelimit
+
+    await make_user("dave", UserRole.VIEWER, password="davepassword")
+    async with _client_at(app, "203.0.113.7") as attacker, _client_at(app, "198.51.100.2") as dave:
+        # Well past the account-wide ceiling: attempts after the client is blocked don't count.
+        for _ in range(10 * ratelimit.ACCOUNT_LIMIT_FACTOR + 20):
+            await attacker.post("/api/v1/auth/token", json={"username": "dave", "password": "wrong"})
+        blocked = await attacker.post(
+            "/api/v1/auth/token", json={"username": "dave", "password": "davepassword"}
+        )
+        assert blocked.status_code == 429
+        ok = await dave.post("/api/v1/auth/token", json={"username": "dave", "password": "davepassword"})
+        assert ok.status_code == 201, ok.text
+
+    # Every counter has a TTL, so none of them can block its key for good.
+    redis = cache.get_redis()
+    keys = ratelimit.login_keys("203.0.113.7", "dave")
+    for key in (keys.client, keys.client_account, keys.account):
+        assert 0 < await redis.ttl(f"statora:ratelimit:login:{key}") <= 300
+
+    # The account-wide ceiling still stops guessing spread over many addresses.
+    limit = 10 * ratelimit.ACCOUNT_LIMIT_FACTOR
+    for i in range(limit):
+        assert await ratelimit.hit(ratelimit.login_keys(f"10.0.{i // 250}.{i % 250}", "erin"))
+    assert not await ratelimit.hit(ratelimit.login_keys("10.9.9.9", "erin"))
+
+    # A counter left without a TTL by an older version gets one on the next attempt.
+    stale = ratelimit.login_keys("192.0.2.50", "frank")
+    await redis.set(f"statora:ratelimit:login:{stale.client}", 3)
+    await ratelimit.hit(stale)
+    assert 0 < await redis.ttl(f"statora:ratelimit:login:{stale.client}") <= 300
+
+
+def test_login_keys_are_short_and_distinct_per_account():
+    from statora.auth import ratelimit
+
+    long_name = "a" * 140
+    first = ratelimit.login_keys("192.0.2.1", "  " + long_name.upper() + "X")
+    second = ratelimit.login_keys("192.0.2.1", long_name + "y")
+    assert first.account != second.account  # names that differ late don't share a counter
+    assert len(first.account) < 80 and first.client_account.endswith(first.account)
+    assert ratelimit.login_keys("192.0.2.9", " Dave ").account == ratelimit.login_keys("x", "dave").account
 
 
 async def test_user_management(client, auth):
@@ -203,6 +258,16 @@ async def test_status_page_incident_and_maintenance_flow(client, auth):
     )
     assert backwards.status_code == 422
 
+    # Deleting the window asks the scheduler to re-check its monitors straight away.
+    pubsub = cache.get_redis().pubsub()
+    await pubsub.subscribe(cache.MONITORS_CHANGED_CHANNEL)
+    await pubsub.get_message(timeout=1)  # subscribe confirmation
+    deleted = await client.delete(f"/api/v1/maintenances/{maintenance.json()['id']}", headers=auth)
+    assert deleted.status_code == 204
+    message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1)
+    await pubsub.aclose()
+    assert message and int(message["data"]) == monitor["id"]
+
 
 async def test_unpublished_page_is_hidden(client, auth):
     await client.post(
@@ -241,7 +306,7 @@ async def test_auth_provider_api_hides_secrets(client, auth):
 
 
 @pytest.mark.usefixtures("services")
-async def test_openapi_is_valid_and_terraform_friendly(app):
+async def test_openapi_is_valid_and_client_friendly(app):
     spec = app.openapi()
     validate(spec)
     operation_ids = []
@@ -397,3 +462,117 @@ async def test_sql_monitor_password_is_write_only(client, auth, session):
 
     oracle = {**payload, "config": {"engine": "oracle", "query": "DELETE FROM orders"}}
     assert (await client.post("/api/v1/monitors", json=oracle, headers=auth)).status_code == 422
+
+
+async def test_http_monitor_credentials_are_encrypted_and_hidden_from_viewers(client, auth, session):
+    payload = {
+        **HTTP_MONITOR,
+        "config": {"method": "POST", "headers": {"Authorization": "Bearer s3cret"}, "body": "token=abc"},
+    }
+    created = await client.post("/api/v1/monitors", json=payload, headers=auth)
+    assert created.status_code == 201, created.text
+    # Editors (and admins) get the values back: they need them to edit the monitor.
+    assert created.json()["config"]["headers"] == {"Authorization": "Bearer s3cret"}
+    assert created.json()["config"]["body"] == "token=abc"
+
+    stored = await session.get(Monitor, created.json()["id"])
+    assert crypto.is_encrypted(stored.config["headers"]["Authorization"])
+    assert crypto.is_encrypted(stored.config["body"])
+    assert crypto.decrypt(stored.config["headers"]["Authorization"]) == "Bearer s3cret"
+
+    viewer = {"Authorization": f"Bearer {await make_token(await make_user('viewer', UserRole.VIEWER))}"}
+    one = await client.get(f"/api/v1/monitors/{stored.id}", headers=viewer)
+    listed = await client.get("/api/v1/monitors", headers=viewer)
+    for response in (one, listed):
+        assert response.status_code == 200
+        assert (
+            "s3cret" not in response.text and "token=abc" not in response.text and "enc:" not in response.text
+        )
+    assert one.json()["config"]["headers"] == {"Authorization": None}
+    assert one.json()["config"]["body"] is None
+
+    # An editor's round trip re-encrypts the values instead of storing them in clear text.
+    editor = {"Authorization": f"Bearer {await make_token(await make_user('editor', UserRole.EDITOR))}"}
+    fetched = (await client.get(f"/api/v1/monitors/{stored.id}", headers=editor)).json()
+    assert fetched["config"]["headers"] == {"Authorization": "Bearer s3cret"}
+    patched = await client.patch(
+        f"/api/v1/monitors/{stored.id}", json={"config": fetched["config"]}, headers=editor
+    )
+    assert patched.status_code == 200, patched.text
+    await session.refresh(stored)
+    assert crypto.is_encrypted(stored.config["headers"]["Authorization"])
+    assert crypto.decrypt(stored.config["headers"]["Authorization"]) == "Bearer s3cret"
+
+
+async def test_http_values_that_look_encrypted_are_still_encrypted(client, auth, session):
+    from statora.checks import CheckTarget, run_check
+
+    payload = {**HTTP_MONITOR, "config": {"headers": {"X-Tag": "enc:example"}, "body": "enc:body"}}
+    created = await client.post("/api/v1/monitors", json=payload, headers=auth)
+    assert created.status_code == 201, created.text
+    assert created.json()["config"]["headers"] == {"X-Tag": "enc:example"}
+    stored = await session.get(Monitor, created.json()["id"])
+    assert crypto.decrypt(stored.config["headers"]["X-Tag"]) == "enc:example"
+    assert crypto.decrypt(stored.config["body"]) == "enc:body"
+
+    # Listing (which decrypts every monitor for editors) and the check keep working.
+    assert (await client.get("/api/v1/monitors", headers=auth)).status_code == 200
+    target = CheckTarget(
+        id=stored.id, type=stored.type, target="https://203.0.113.9", timeout_s=1, config=stored.config
+    )
+    assert "Cannot decrypt" not in ((await run_check(target)).message or "")
+
+    # Saving unchanged keeps the stored ciphertext; a pasted ciphertext from elsewhere is encrypted again.
+    other = crypto.encrypt("someone else's secret")
+    config = {**created.json()["config"], "headers": {"X-Tag": "enc:example", "X-Other": other}}
+    await client.patch(f"/api/v1/monitors/{stored.id}", json={"config": config}, headers=auth)
+    await session.refresh(stored)
+    assert crypto.decrypt(stored.config["headers"]["X-Other"]) == other
+
+
+async def test_stored_sql_password_does_not_follow_a_new_target(client, auth, session):
+    payload = {
+        "name": "Orders DB",
+        "type": "sql",
+        "target": "db.internal",
+        "config": {"engine": "postgresql", "database": "orders", "username": "probe", "password": "hunter22"},
+    }
+    monitor = (await client.post("/api/v1/monitors", json=payload, headers=auth)).json()
+    stored = await session.get(Monitor, monitor["id"])
+    encrypted = stored.config["password"]
+    editor = {"Authorization": f"Bearer {await make_token(await make_user('editor', UserRole.EDITOR))}"}
+    url = f"/api/v1/monitors/{monitor['id']}"
+    keep = {**payload["config"], "password": None}
+
+    for change in (
+        {"target": "db.attacker.example"},  # target only: the stored config would come along
+        {"config": {**keep, "port": 15432}},
+        {"config": {**keep, "engine": "mysql"}},
+        {"config": {**keep, "tls": True, "verify_tls": False}},
+    ):
+        refused = await client.patch(url, json=change, headers=editor)
+        assert refused.status_code == 422, (change, refused.text)
+        assert "Enter the password again" in refused.text
+    put = await client.put(
+        url, json={**payload, "target": "db.attacker.example", "config": keep}, headers=editor
+    )
+    assert put.status_code == 422
+
+    await session.refresh(stored)
+    assert stored.target == "db.internal" and stored.config["password"] == encrypted
+
+    # Same server, other database or user: the password is kept. A new server with a new password works.
+    same = await client.patch(
+        url, json={"config": {**keep, "database": "orders2", "port": 5432}}, headers=editor
+    )
+    assert same.status_code == 200, same.text
+    moved = await client.patch(
+        url, json={"target": "db2.internal", "config": {**keep, "password": "n3w"}}, headers=editor
+    )
+    assert moved.status_code == 200, moved.text
+    await session.refresh(stored)
+    assert stored.target == "db2.internal" and crypto.decrypt(stored.config["password"]) == "n3w"
+
+    # A ciphertext pasted in from elsewhere is refused rather than stored.
+    pasted = await client.patch(url, json={"config": {**keep, "password": encrypted}}, headers=editor)
+    assert pasted.status_code == 422

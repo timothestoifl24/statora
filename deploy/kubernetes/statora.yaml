@@ -42,7 +42,7 @@ spec:
             value: "0 2147483647"
       containers:
         - name: statora
-          image: ghcr.io/timothestoifl24/statora
+          image: docker.io/timothestoifl24/statora
           args: ["serve"]
           ports:
             - name: http
@@ -52,9 +52,6 @@ spec:
                 name: statora-config
             - secretRef:
                 name: statora-secrets
-          env:
-            - name: FORWARDED_ALLOW_IPS
-              value: "*"
           readinessProbe:
             httpGet:
               path: /healthz

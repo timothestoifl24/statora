@@ -19,12 +19,14 @@ from statora.db.models import (
     IncidentImpact,
     IncidentStatus,
     Maintenance,
+    Monitor,
     MonitorDailyStat,
     MonitorStatus,
     StatusPage,
     maintenance_pages,
 )
-from statora.services import crud
+from statora.services import crud, media
+from statora.services.groups import effective_status
 from statora.services.markdown import render_markdown
 from statora.services.monitoring import STATUS_COUNTER, monitors_in_maintenance
 
@@ -128,14 +130,23 @@ def overall_status(
     return result
 
 
+# How far before the window the minute and hour bars look for a result to continue (the largest
+# check interval, at most this).
+MAX_LOOKBACK = timedelta(days=1)
+# An all-up bar turns yellow when more than this share of its checks were slow (degraded).
+DEGRADED_BAR_SHARE = 0.1
+# A bar with failed checks is a partial outage at this uptime or above, a full outage below it.
+PARTIAL_OUTAGE_UPTIME = 0.95
+
+
 def bar_level(stat: Counts | MonitorDailyStat | None) -> str:
     """Bucket a bar (a day, hour or minute) for its colour."""
     if stat is None or stat.total == 0:
         return "maintenance" if stat and stat.maintenance_count else "none"
     ratio = stat.uptime or 0
     if stat.down_count == 0:
-        return "degraded" if stat.degraded_count > stat.total * 0.1 else "up"
-    return "partial" if ratio >= 0.95 else "down"
+        return "degraded" if stat.degraded_count > stat.total * DEGRADED_BAR_SHARE else "up"
+    return "partial" if ratio >= PARTIAL_OUTAGE_UPTIME else "down"
 
 
 def bar_starts(resolution: HistoryResolution, now: datetime) -> list[datetime]:
@@ -162,7 +173,7 @@ def build_bars(
     window = HISTORY_WINDOWS[resolution]
     earlier = [start for start in buckets if start < starts[0]]
     last = buckets[max(earlier)] if earlier else None
-    bars, ok, total = [], 0, 0
+    bars = []
     for start in starts:
         counts = buckets.get(start)
         bar = {
@@ -175,8 +186,6 @@ def build_bars(
         }
         if counts and (counts.total or counts.maintenance_count):
             last = counts
-            ok += counts.up_count + counts.degraded_count
-            total += counts.total
         elif (
             resolution != HistoryResolution.DAY
             and last is not None
@@ -187,11 +196,23 @@ def build_bars(
             bar["level"] = "up" if last.last_status == MonitorStatus.PENDING else last.last_status
             bar["note"] = f"no check · last result {last.last_status} at {last.last_ts:%H:%M} UTC"
         bars.append(bar)
-    return bars, round(ok / total * 100, 3) if total else None
+    return bars, window_uptime(starts, buckets)
+
+
+def window_uptime(starts: list[datetime], buckets: dict[datetime, Counts]) -> float | None:
+    """The uptime percentage over the window. Only real checks count; bars that continue an
+    earlier result (see build_bars) don't, so this needs no bars."""
+    ok = total = 0
+    for start in starts:
+        counts = buckets.get(start)
+        if counts:
+            ok += counts.up_count + counts.degraded_count
+            total += counts.total
+    return round(ok / total * 100, 3) if total else None
 
 
 async def _history(
-    session: AsyncSession, resolution: HistoryResolution, monitors: list, starts: list[datetime]
+    session: AsyncSession, resolution: HistoryResolution, monitors: list[Monitor], starts: list[datetime]
 ) -> dict[int, dict[datetime, Counts]]:
     """Counts per monitor and bar start: daily from the rollup, minutes and hours from heartbeats."""
     result: dict[int, dict[datetime, Counts]] = {m.id: {} for m in monitors}
@@ -210,7 +231,7 @@ async def _history(
             )
         return result
     # Look back one check interval before the window, so its first bars can continue that result.
-    lookback = timedelta(seconds=min(max(m.interval_s for m in monitors), 86_400))
+    lookback = min(timedelta(seconds=max(m.interval_s for m in monitors)), MAX_LOOKBACK)
     # Literal arguments: bound parameters would make GROUP BY see a different expression.
     bucket = func.date_trunc(literal_column(f"'{resolution.value}'"), Heartbeat.ts, literal_column("'UTC'"))
     rows = await session.execute(
@@ -238,7 +259,7 @@ def _incident_dict(incident: Incident) -> dict[str, Any]:
     }
 
 
-def _maintenance_dict(m: Maintenance, now) -> dict[str, Any]:
+def _maintenance_dict(m: Maintenance, now: datetime) -> dict[str, Any]:
     return {
         "id": m.id,
         "title": m.title,
@@ -260,28 +281,34 @@ async def build_page_summary(session: AsyncSession, page: StatusPage) -> dict[st
     history = await _history(session, resolution, list(monitors.values()), starts)
     in_maintenance = await monitors_in_maintenance(session, now)
 
-    def effective_status(monitor) -> MonitorStatus:
-        if not monitor.active:
-            return MonitorStatus.PENDING
-        if monitor.id in in_maintenance:
-            return MonitorStatus.MAINTENANCE
-        return MonitorStatus(monitor.status)
+    def status_of(monitor: Monitor) -> MonitorStatus:
+        return effective_status(monitor, in_maintenance)
 
     def bars_and_uptime(monitor) -> tuple[list[dict[str, Any]], float | None]:
         return build_bars(resolution, starts, history[monitor.id], monitor.interval_s)
+
+    # Group members only show their uptime; a member of several groups is computed once.
+    member_uptimes: dict[int, float | None] = {}
+
+    def member_uptime(member) -> float | None:
+        if member.id not in member_uptimes:
+            member_uptimes[member.id] = window_uptime(starts, history[member.id])
+        return member_uptimes[member.id]
 
     groups, statuses = [], []
     for group in page.groups:
         components = []
         for item in group.items:
             monitor = item.monitor
-            status = effective_status(monitor)
+            status = status_of(monitor)
             statuses.append(status)
             bars, uptime = bars_and_uptime(monitor)
             components.append(
                 {
                     "id": item.id,
                     "name": item.label,
+                    "icon": monitor.icon,
+                    "link_url": monitor.link_url,
                     "status": status,
                     "status_label": COMPONENT_LABELS.get(status, "Unknown"),
                     "uptime": uptime,
@@ -290,9 +317,11 @@ async def build_page_summary(session: AsyncSession, page: StatusPage) -> dict[st
                     "members": [
                         {
                             "name": member.name,
-                            "status": (member_status := effective_status(member)),
+                            "icon": member.icon,
+                            "link_url": member.link_url,
+                            "status": (member_status := status_of(member)),
                             "status_label": COMPONENT_LABELS.get(member_status, "Unknown"),
-                            "uptime": bars_and_uptime(member)[1],
+                            "uptime": member_uptime(member),
                         }
                         for member in monitor.members
                         if member.active
@@ -340,10 +369,14 @@ async def build_page_summary(session: AsyncSession, page: StatusPage) -> dict[st
             "slug": page.slug,
             "title": page.title,
             "description_html": render_markdown(page.description or ""),
-            "logo_url": page.logo_url,
+            "logo_url": media.url(page.logo_url),  # uploads resolve to /media/…
+            "favicon_url": media.url(page.favicon),
             "accent_color": page.accent_color,
             "footer_html": render_markdown(page.footer_text or ""),
             "show_powered_by": page.show_powered_by,
+            # Without a logo that can be shown, the title is the only name on the page.
+            "show_title": page.show_title or not media.url(page.logo_url),
+            "columns": page.columns,
         },
         "overall": {"status": overall, "label": OVERALL_LABELS[overall]},
         "history": {"resolution": resolution, "span_label": window.span_label, "end_label": window.end_label},
@@ -353,6 +386,50 @@ async def build_page_summary(session: AsyncSession, page: StatusPage) -> dict[st
         "maintenances": [_maintenance_dict(m, now) for m in maintenances],
         "generated_at": now.isoformat(),
     }
+
+
+async def page_overall(session: AsyncSession, pages: list[StatusPage]) -> dict[int, dict[str, Any]]:
+    """Current overall status of several pages, without building uptime bars (admin overview).
+
+    Uses the same rules as build_page_summary: component states, active incidents' impact and
+    ongoing maintenance. Expects pages loaded with crud.page_query() (groups, items, monitors).
+    """
+    if not pages:
+        return {}
+    now = utcnow()
+    in_maintenance = await monitors_in_maintenance(session, now)
+    page_ids = [p.id for p in pages]
+    impacts: dict[int, list[IncidentImpact]] = {pid: [] for pid in page_ids}
+    for page_id, impact in await session.execute(
+        select(Incident.page_id, Incident.impact).where(
+            Incident.page_id.in_(page_ids), Incident.resolved_at.is_(None)
+        )
+    ):
+        impacts[page_id].append(IncidentImpact(impact))
+    under_maintenance = set(
+        (
+            await session.scalars(
+                select(maintenance_pages.c.page_id)
+                .join(Maintenance, maintenance_pages.c.maintenance_id == Maintenance.id)
+                .where(
+                    maintenance_pages.c.page_id.in_(page_ids),
+                    Maintenance.starts_at <= now,
+                    Maintenance.ends_at > now,
+                )
+            )
+        ).all()
+    )
+
+    result = {}
+    for page in pages:
+        statuses = [
+            effective_status(item.monitor, in_maintenance) for group in page.groups for item in group.items
+        ]
+        overall = overall_status(statuses, impacts[page.id])
+        if overall == Overall.OPERATIONAL and page.id in under_maintenance:
+            overall = Overall.MAINTENANCE
+        result[page.id] = {"status": overall, "label": OVERALL_LABELS[overall]}
+    return result
 
 
 async def get_page_summary(session: AsyncSession, slug: str | None) -> dict[str, Any] | None:
@@ -371,5 +448,5 @@ async def get_page_summary(session: AsyncSession, slug: str | None) -> dict[str,
     if page is None:
         return None
     summary = await build_page_summary(session, page)
-    await cache.set_json(key, summary, get_settings().page_cache_ttl)
+    await cache.set_page(key, summary, get_settings().page_cache_ttl)
     return summary

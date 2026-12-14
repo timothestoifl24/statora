@@ -1,15 +1,14 @@
 [project]
 name = "statora"
-version = "1.1.1"
+version = "2.0.0"
 description = "Self-hosted uptime monitoring and status pages"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_LICENSES.md"]
 authors = [{ name = "Timothé Stoifl" }]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
@@ -37,6 +36,7 @@ dependencies = [
     "typer>=0.13",
     "markdown>=3.7",
     "nh3>=0.2.18",
+    "pillow>=12.0",
     "ldap3>=2.9",
     "joserfc>=1.0",
     "aiomysql>=0.2",
@@ -49,10 +49,10 @@ dependencies = [
 saml = ["python3-saml>=1.16"]
 
 [project.urls]
-Homepage = "https://statora.stoifl.app"
-Documentation = "https://statora.stoifl.app/guide/"
+Homepage = "https://statora.timothestoifl24.dev"
+Documentation = "https://statora.timothestoifl24.dev/guide/"
 Repository = "https://github.com/timothestoifl24/statora"
-Changelog = "https://statora.stoifl.app/reference/changelog"
+Changelog = "https://statora.timothestoifl24.dev/reference/changelog"
 
 [project.scripts]
 statora = "statora.cli:app"
@@ -82,7 +82,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 110
-target-version = "py312"
+target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC"]

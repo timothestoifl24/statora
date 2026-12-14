@@ -24,9 +24,15 @@ Maintainers put the Jira issue key after the prefix, such as `feature/APP-42-smt
 - **Anything bigger**, such as a new feature, a new monitor type or a change to the API or database schema: please open an issue or a discussion first, so we can agree on the approach before you spend time on it.
 - Search the existing [issues](https://github.com/timothestoifl24/statora/issues) first; someone may already be on it.
 
+## Rewards and recognition
+
+Statora is an open-source project and has **no bug bounty or reward program**. Confirmed reports, security reports included, are not paid, so there is no payout timeline or payment method.
+
+Accepted reports are recognized instead: you are credited in the pull request that fixes the issue, in the GitHub Security Advisory when there is one, and in the release notes. If you'd rather not be named, say so in your report.
+
 ## Development setup
 
-You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), and Docker or Podman.
+You need Python 3.13 or newer, [uv](https://docs.astral.sh/uv/), and Docker or Podman.
 
 ```bash
 git clone https://github.com/timothestoifl24/statora.git && cd statora
@@ -36,7 +42,7 @@ uv run statora init --seed
 uv run statora dev                               # http://localhost:8000
 ```
 
-On Python 3.15, SAML's `xmlsec` is compiled from source and needs system libraries. The [development guide](https://statora.stoifl.app/reference/development) has the details, and also covers the docs site and the brand assets.
+On Python 3.15, SAML's `xmlsec` is compiled from source and needs system libraries. The [development guide](https://statora.timothestoifl24.dev/reference/development) has the details, and also covers the docs site and the brand assets.
 
 ## Making a change
 
@@ -52,19 +58,19 @@ On Python 3.15, SAML's `xmlsec` is compiled from source and needs system librari
    uv run pytest
    ```
 
-   CI runs the same checks on Python 3.12 to 3.15, against PostgreSQL 18 and Redis 8.8.
+   CI runs the same checks on Python 3.13 to 3.15, against PostgreSQL 18 and Redis 8.8.
 
 ## Conventions
 
 - **Code:** match the style of the surrounding code; Ruff enforces formatting and lint rules. Prefer clear names over comments, and comment the *why*, not the *what*.
 - **Database changes:** create a migration with `uv run alembic revision --autogenerate -m "describe the change"` and check what it generated. Never edit a migration that has been released.
-- **REST API:** keep existing paths, fields and operation IDs stable; automation and the Terraform workflow depend on them. Additive changes are fine; breaking ones need discussion first.
+- **REST API:** keep existing paths, fields and operation IDs stable; scripts and API clients depend on them. Additive changes are fine; breaking ones need discussion first.
 - **Templates and front end:** no build step; plain Jinja2, HTMX and small vanilla JavaScript. New static assets go through `asset()` so browsers pick up changes.
 - **Commit messages:** a short summary in the imperative mood ("Add DNS-over-HTTPS monitor"), with a body explaining *why* when it isn't obvious.
 
 ## Describing your pull request
 
-The pull request template asks two short questions. Tick every box that applies:
+The pull request template is for pull requests into `develop`. It asks two short questions. Tick every box that applies:
 
 - **Type of change** (at least one): bug fix, new feature, breaking change, documentation, refactoring, API changes, performance, tests.
 - **AI usage:** whether AI was used to write or to review the change. Leave both empty if it wasn't. Using AI is fine; we just want to know, so reviews can take it into account.
@@ -72,6 +78,12 @@ The pull request template asks two short questions. Tick every box that applies:
 The pull request is **labelled automatically** from these boxes (`bug`, `enhancement`, `breaking-change`, …, `ai-written`, `ai-reviewed`), and the labels follow when you change the boxes later. The labels sort your change into the right section of the release notes, so please pick carefully, especially **Breaking change** for anything that needs action when upgrading. You don't need to edit the changelog; the maintainer writes it when releasing.
 
 Other labels are added for you, so you don't need to set any: `area: …` and `chore` from the files you change, `security` from a `security/…` branch or a title that mentions security or a CVE, and `hotfix` / `release` from the branch.
+
+## Trying your pull request's image
+
+Every pull request into `develop` from a branch of this repository gets its own container image, `docker.io/timothestoifl24/statora:develop-pr-N` (N is the pull request number). A comment on the pull request shows how to pull it. Each push rebuilds the image and replaces the previous one: the comment is removed when the rebuild starts and posted again once the new image is ready, and the image is deleted when the pull request is merged or closed. Pull requests from forks are built and tested, but don't get a published image.
+
+A pull request that only changes documentation (files under `docs/` and Markdown files at the top level, such as this one) skips lint, the tests and the image build, and gets no image. If it changes `docs/` or `CHANGELOG.md`, the docs check still builds the website. Deleting or moving a top-level file always runs everything. The same goes for a push to `develop` that only changes documentation: it publishes no beta. Pull requests into `main` and pushes to `main` always run everything.
 
 ## Accepting these guidelines
 

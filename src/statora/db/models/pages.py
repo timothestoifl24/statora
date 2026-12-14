@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Column, ForeignKey, String, Table, Text, true
+from sqlalchemy import Column, ForeignKey, String, Table, Text, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from statora.db.base import Base, TimestampMixin, utcnow
@@ -17,12 +17,18 @@ class StatusPage(TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(150))
     description: Mapped[str | None] = mapped_column(Text)
     logo_url: Mapped[str | None] = mapped_column(String(2048))
+    # Browser tab icon: "media:<sha256>" (uploaded) or an http(s) URL.
+    favicon: Mapped[str | None] = mapped_column(String(2048))
     accent_color: Mapped[str] = mapped_column(String(7), default="#1f6feb")
     footer_text: Mapped[str | None] = mapped_column(Text)
     published: Mapped[bool] = mapped_column(default=True)
     # The page served at "/" when no slug is given.
     is_default: Mapped[bool] = mapped_column(default=False)
     show_powered_by: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # With a logo, the page name can be left out of the header (the logo then names the page).
+    show_title: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # Components of each group in one column, or in two side by side on a wider page.
+    columns: Mapped[int] = mapped_column(default=1, server_default=text("1"))
     # One uptime bar per minute (last 2 hours), hour (last 5 days) or day (last 120 days).
     history_resolution: Mapped[HistoryResolution] = mapped_column(
         String(8), default=HistoryResolution.DAY, server_default=HistoryResolution.DAY.value

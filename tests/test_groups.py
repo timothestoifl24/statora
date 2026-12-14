@@ -1,10 +1,13 @@
+from datetime import timedelta
 from types import SimpleNamespace
 
 from sqlalchemy import select
 
+from statora import cache
+from statora.db.base import utcnow
 from statora.db.models import Monitor, MonitorStatus, MonitorType
 from statora.scheduler import check_monitor_once
-from statora.services.groups import evaluate_group
+from statora.services.groups import effective_status, evaluate_group, member_status
 
 from .conftest import needs_services
 
@@ -15,6 +18,23 @@ UP, DOWN, DEG, PEND, MAINT = (
     MonitorStatus.PENDING,
     MonitorStatus.MAINTENANCE,
 )
+
+
+def test_effective_status_is_one_rule_for_pages_and_groups():
+    live = SimpleNamespace(id=1, active=True, status="down")
+    paused = SimpleNamespace(id=2, active=False, status="down")
+    assert effective_status(live, set()) == DOWN and effective_status(live, {1}) == MAINT
+    assert effective_status(paused, {2}) == PEND  # paused wins over maintenance
+    assert member_status(live, {1}) == MAINT and member_status(paused, set()) is None
+
+
+@needs_services
+async def test_pop_json_reads_once(services):
+    await cache.set_json("statora:test:once", {"a": 1}, 60)
+    assert await cache.pop_json("statora:test:once") == {"a": 1}
+    assert await cache.pop_json("statora:test:once") is None
+
+
 STACK = {"mode": "stack"}
 
 
@@ -159,6 +179,36 @@ async def test_group_status_follows_members(client, auth, session):
 
     groups = (await session.scalars(select(Monitor).where(Monitor.type == MonitorType.GROUP))).all()
     assert all(g.last_latency_ms is None for g in groups)
+
+
+@needs_services
+async def test_deleting_maintenance_rechecks_parent_groups(client, auth):
+    member = await _create(client, auth, _monitor_json("member"))
+    group = await _create(client, auth, {"name": "g", "type": "group", "member_ids": [member["id"]]})
+    outer = await _create(client, auth, {"name": "outer", "type": "group", "member_ids": [group["id"]]})
+    now = utcnow()
+    maintenance = await client.post(
+        "/api/v1/maintenances",
+        json={
+            "title": "Upgrade",
+            "starts_at": (now - timedelta(minutes=5)).isoformat(),
+            "ends_at": (now + timedelta(hours=1)).isoformat(),
+            "monitor_ids": [member["id"]],
+        },
+        headers=auth,
+    )
+    assert maintenance.status_code == 201, maintenance.text
+
+    pubsub = cache.get_redis().pubsub()
+    await pubsub.subscribe(cache.MONITORS_CHANGED_CHANNEL)
+    await pubsub.get_message(timeout=1)  # subscribe confirmation
+    deleted = await client.delete(f"/api/v1/maintenances/{maintenance.json()['id']}", headers=auth)
+    assert deleted.status_code == 204
+    published = set()
+    while message := await pubsub.get_message(ignore_subscribe_messages=True, timeout=1):
+        published.add(int(message["data"]))
+    await pubsub.aclose()
+    assert published == {member["id"], group["id"], outer["id"]}
 
 
 @needs_services
