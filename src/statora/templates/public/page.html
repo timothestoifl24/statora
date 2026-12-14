@@ -24,7 +24,8 @@
   <meta name="htmx-config" content='{"allowEval": false, "allowScriptTags": false}'>
 </head>
 <body>
-  <main class="wrap">
+  {# Summaries cached before the columns setting existed don't have it: one column. #}
+  <main class="wrap{{ ' is-two' if s.page.columns is defined and s.page.columns == 2 }}">
     <header class="masthead">
       {# Summaries cached before show_title existed don't have it: show the name. #}
       {% set show_title = s.page.show_title is not defined or s.page.show_title %}

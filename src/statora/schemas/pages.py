@@ -63,6 +63,12 @@ class StatusPageBase(BaseModel):
         default=True,
         description="Show the page title under the logo. Without a logo the title is always shown",
     )
+    columns: int = Field(
+        default=1,
+        ge=1,
+        le=2,
+        description="Components of each group in 1 column, or in 2 side by side on a wider page (wide screens only)",
+    )
     history_resolution: HistoryResolution = Field(
         default=HistoryResolution.DAY,
         description="Uptime bars per minute (last 2 hours), per hour (last 5 days) or per day (last 120 days)",
@@ -88,6 +94,7 @@ class StatusPageUpdate(BaseModel):
     show_powered_by: bool | None = None
     # Omit to leave unchanged; null is refused (the column can't be empty).
     show_title: bool = Field(default=None, description="Show the page title under the logo")
+    columns: int = Field(default=None, ge=1, le=2, description="Components per row: 1 or 2")
     history_resolution: HistoryResolution | None = None
     groups: list[StatusPageGroupIn] | None = Field(
         default=None, description="When given, replaces all groups and their items"

@@ -43,6 +43,13 @@
     </select>
   </div>
   <div class="col-md-6">
+    <label class="form-label" for="ps-columns">Layout</label>
+    <select class="form-select" id="ps-columns" name="columns">
+      <option value="1" {{ 'selected' if values.columns != 2 }}>One column</option>
+      <option value="2" {{ 'selected' if values.columns == 2 }}>Two columns on wide screens</option>
+    </select>
+  </div>
+  <div class="col-12">
     <label class="form-label" for="ps-footer">Footer <span class="text-secondary">(Markdown)</span></label>
     <textarea class="form-control" id="ps-footer" name="footer_text" rows="1">{{ values.footer_text or '' }}</textarea>
   </div>

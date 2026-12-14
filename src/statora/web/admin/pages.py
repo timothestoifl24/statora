@@ -47,6 +47,7 @@ SETTINGS_DEFAULTS = {
     "is_default": False,
     "show_powered_by": True,
     "show_title": True,
+    "columns": 1,
     "history_resolution": HistoryResolution.DAY,
 }
 
@@ -70,6 +71,7 @@ def _settings_from_form(form) -> dict:
         "is_default": checkbox(form, "is_default"),
         "show_powered_by": checkbox(form, "show_powered_by"),
         "show_title": checkbox(form, "show_title"),
+        "columns": 2 if form.get("columns") == "2" else 1,
         "history_resolution": form.get("history_resolution") or HistoryResolution.DAY,
     }
 
