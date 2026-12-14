@@ -38,7 +38,7 @@ Built from the `develop` branch on every change to the application, so it has th
 
 | Tag | Points to | Use it when |
 |---|---|---|
-| `1.2.0-beta.4` | exactly that beta, never changes | Testing a specific build, or reporting a bug against it. |
+| `2.0.0-beta.4` | exactly that beta, never changes | Testing a specific build, or reporting a bug against it. |
 | `beta` | the newest beta | Following development on a test instance. |
 
 ::: warning Betas are not for production
@@ -60,7 +60,7 @@ No image is built for pull requests from forks or Dependabot, or for pull reques
 ## How versions work
 
 - **Version numbers** follow [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
-- **Beta numbering:** betas carry the number of the release they lead up to, so `1.2.0-beta.4` is the fourth preview of 1.2.0, and sorts *before* `1.2.0`.
+- **Beta numbering:** betas carry the number of the release they lead up to, so `2.0.0-beta.4` is the fourth preview of 2.0.0, and sorts *before* `2.0.0`.
 - **Releases are automatic:** a stable release is created when a new version is merged into `main`, and a beta for every change merged into `develop`.
 - **Checking a running instance:** the version is shown in the admin panel footer and in the API (`GET /api/openapi.json`, `info.version`).
 
