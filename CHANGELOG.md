@@ -4,7 +4,20 @@ All notable changes to Statora are documented in this file. The format is based 
 
 Changes collect under the upcoming version while it's being developed, and you can try them with the [`beta` image](https://statora.timothestoifl24.dev/reference/images#beta-preview-of-the-next-release). The date is set when the version is released. Each section also appears in the matching [GitHub release](https://github.com/timothestoifl24/statora/releases).
 
-## [1.2.0] - Unreleased
+## [2.0.0] - 2026-12-14
+
+This is a major release because several changes need action when you upgrade from 1.x:
+
+- **Image name:** pull `docker.io/timothestoifl24/statora`; `ghcr.io` gets no new images.
+- **`STATORA_SECRET_KEY`:** `statora serve` refuses a placeholder value.
+- **`statora create-admin`** is gone; create the first admin in the web UI.
+- **Sessions:** everyone signs in once after the upgrade.
+- **Monitors** pointed at link-local or cloud metadata addresses go down until you change `STATORA_MONITOR_BLOCKED_NETWORKS`.
+- **Python 3.13 or newer** is required when you don't use the image.
+
+### Special thanks
+
+- **dracaryxxd** reported, privately and with a proof of concept, that the login rate limit could be sidestepped through a client-controlled `X-Forwarded-For` header when `FORWARDED_ALLOW_IPS` is `*` (CWE-307, CWE-290). See [Security](#security).
 
 ### Added
 
@@ -31,6 +44,17 @@ Changes collect under the upcoming version while it's being developed, and you c
 - **Public status page:** a calmer status card replaces the coloured banner and says how many components are affected. Active incidents show as a timeline inside it, maintenance as a slim strip, and each component shows its uptime next to its status.
 - **Fonts and icons:** the admin panel and status pages use Inter and JetBrains Mono, shipped with Statora (no requests to font CDNs). Icons now come from Font Awesome Free instead of Tabler Icons; login buttons for Google, GitHub, GitLab and Microsoft providers show the provider's logo.
 - **Python 3.13 or newer:** Python 3.12 is no longer supported; CI tests Python 3.13 to 3.15.
+- **HTTP check response time:** without a keyword, the response time is now the time to the response headers, and the body isn't downloaded. With a keyword, at most the first 1 MiB of the body is read, and the download no longer counts as latency.
+- **Staggered start-up:** monitors that start together (after a restart or when a new instance takes over) spread their first checks over up to 30 seconds. A single edited monitor still runs at once.
+- **Post-quantum TLS:** the image's build fails unless Python, the `cryptography` wheel and the system OpenSSL are 3.5 or newer, so outgoing connections negotiate the hybrid X25519MLKEM768 key exchange when the server supports it. The Kubernetes and authentication guides explain what to ask of your ingress controller and your SAML signing key.
+- **Documentation site:** restyled, with the Inter and JetBrains Mono fonts bundled (no requests to font CDNs) and dark appearance by default.
+
+### Fixed
+
+- **Maintenance windows:** creating, editing or deleting a window now re-checks its monitors at once. Before, monitors could keep showing *maintenance* after the window was deleted, and a monitor leaving maintenance into *pending* wasn't treated as a status change.
+- **LDAP:** connections are closed when a search, StartTLS or bind fails, instead of leaking one per failed sign-in.
+- **Scheduler:** the listener for monitor changes logs, reconnects and catches up after a Redis error or a bad message, instead of silently stopping live reloads.
+- **Status pages:** invalidating the page cache no longer scans every Redis key on each monitor status change.
 
 ### Security
 
@@ -39,6 +63,14 @@ Changes collect under the upcoming version while it's being developed, and you c
 - **Stricter URLs:** links must be well-formed http(s) URLs without user names or passwords, and image URLs (favicon, logo, monitor icon) must use https. A status page's logo URL is now validated too, and can also be an upload. Logos saved earlier with an http URL stay in the API but are no longer shown; change them to https.
 - **Security headers:** every response sends `X-Content-Type-Options`, `Referrer-Policy` and a strict Content-Security-Policy: scripts only load from Statora itself (no inline scripts, no `eval`). The admin panel and sign-in page can't be shown inside another site's frame; status pages still can. `Strict-Transport-Security` is sent when `STATORA_SECURE_COOKIES` is on.
 - **NUL characters** in URLs or request bodies are refused with 400 instead of causing a server error.
+- **Login rate limit and `X-Forwarded-For`:** the image only trusts forwarded headers from loopback and private addresses, and the guides warn against setting `FORWARDED_ALLOW_IPS` to `*`, since any client could then choose the address the login rate limit counts it under and spray passwords. If a proxy connects from a public address, add that address instead. Reported by dracaryxxd (see Special thanks).
+- **One client can't lock others out:** login attempts are counted per client address, per address and account, and per account with a ten times higher ceiling, so a single client is blocked without locking the account for everyone, the initial admin included. A counter can no longer be left without an expiry.
+- **Sessions end on logout and password changes:** each sign-in is recorded in Redis and a cookie works only while its record exists. Logging out, or changing a password in the UI, the API or with `statora reset-admin`, ends the user's sessions (an admin changing their own password stays signed in). **Breaking:** cookies issued before the upgrade stop working, so everyone signs in once, and flushing Redis signs everyone out.
+- **Monitors can't reach cloud metadata addresses:** the new `STATORA_MONITOR_BLOCKED_NETWORKS` setting (default `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254/128` and `100.100.100.200/32`) is checked before every check, and for every HTTP redirect. A blocked target reports *down* without connecting. Private and loopback ranges stay allowed. **Breaking:** monitors pointed at these addresses go down until you change the setting.
+- **HTTP monitor headers and body are encrypted:** values are stored encrypted like SQL passwords, and shown to editors and admins only. Viewers see header names without values, in the API and the UI. A migration encrypts existing values.
+- **SQL password is tied to its server:** changing a SQL monitor's host, port, engine or TLS settings (also by cloning it) now asks for the password again, so an editor can't send the stored one to a server of their own.
+- **New API tokens stay out of the session cookie:** the cookie carries a random handle, and the token waits in Redis for at most five minutes until it's shown.
+- **Smaller hardening:** the anti-framing headers match whole path segments, unexpected check errors are cut to 200 characters in heartbeats, unknown API tokens are no longer cached, and the Docker and uv actions in CI are pinned to commit SHAs.
 
 ## [1.1.1] - 2026-10-25
 
@@ -96,7 +128,7 @@ First public release.
 - **Deployment:** single container image, Docker Compose and Kubernetes manifests, horizontal scaling with a scheduler leader lock, and serialized migrations.
 - **Releases:** stable images (`X.Y.Z`, `X.Y`, `latest`) from `main`, beta images (`X.Y.Z-beta.N`, `beta`) from `develop`, and GitHub releases whose notes come from this changelog.
 
-[1.2.0]: https://github.com/timothestoifl24/statora/releases/tag/v1.2.0
+[2.0.0]: https://github.com/timothestoifl24/statora/releases/tag/v2.0.0
 [1.1.1]: https://github.com/timothestoifl24/statora/releases/tag/v1.1.1
 [1.1.0]: https://github.com/timothestoifl24/statora/releases/tag/v1.1.0
 [1.0.0]: https://github.com/timothestoifl24/statora/releases/tag/v1.0.0
