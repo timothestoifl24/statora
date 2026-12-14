@@ -44,22 +44,22 @@ maintenance notices. It is one container image, plus PostgreSQL and Redis.
 
 ## <img src=".github/readme/rocket.svg" alt="" height="20" align="top"> Quick Setup
 
-1. [Install Docker](https://docs.docker.com/get-docker/)
-2. Download the Compose file and the example settings:
+1. [Install Docker](https://docs.docker.com/get-docker/) with the Compose plugin, or Podman with
+   `podman compose`. On Windows, run the commands below in [WSL](https://learn.microsoft.com/windows/wsl/install).
+2. Create a folder, get the Compose file, generate the secrets and start the stack:
 
 ```bash
+mkdir -p statora && cd statora
 curl -fsSLO https://raw.githubusercontent.com/timothestoifl24/statora/main/docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/timothestoifl24/statora/main/.env.example -o .env
-```
-
-3. Set `STATORA_SECRET_KEY`, `POSTGRES_PASSWORD` and `STATORA_BASE_URL` in `.env`
-4. Bring up your stack by running
-
-```bash
+# Generates the secrets once; running this again keeps the existing ones.
+grep -qs '^STATORA_SECRET_KEY=' .env || echo "STATORA_SECRET_KEY=$(openssl rand -hex 32)" >> .env
+grep -qs '^POSTGRES_PASSWORD=' .env || echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" >> .env
 docker compose up -d
 ```
 
-5. Open [http://localhost:8000](http://localhost:8000) and create the admin account
+3. Open [http://localhost:8000](http://localhost:8000) and create the first administrator.
+
+To update later, run `docker compose pull && docker compose up -d` in the same folder.
 
 This is the bare minimum. See the [documentation](https://statora.timothestoifl24.dev/setup/) for HTTPS,
 Kubernetes, backups and the [configuration reference](https://statora.timothestoifl24.dev/reference/configuration).
