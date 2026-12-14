@@ -5,8 +5,8 @@
   <br><br>
   <a href="https://github.com/timothestoifl24/statora/releases/latest"><img src="https://img.shields.io/github/v/release/timothestoifl24/statora?style=for-the-badge&label=version&color=1f6feb&logo=github&logoColor=white" alt="Latest release"></a>
   <a href="https://hub.docker.com/r/timothestoifl24/statora"><img src="https://img.shields.io/docker/pulls/timothestoifl24/statora?style=for-the-badge&color=12b5a0&logo=docker&logoColor=white" alt="Docker pulls"></a>
+  <img src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-0b1f33?style=for-the-badge" alt="Architectures: amd64 | arm64">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/timothestoifl24/statora?style=for-the-badge&color=0b1f33" alt="License"></a>
-  <a href="https://github.com/timothestoifl24/statora/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/timothestoifl24/statora/pages.yml?branch=main&style=for-the-badge&label=docs&color=0b1f33&logo=readthedocs&logoColor=white" alt="Docs build"></a>
   <br><br>
   <a href="https://statora.timothestoifl24.dev/setup/"><strong>Set it up</strong></a> &nbsp;·&nbsp;
   <a href="https://statora.timothestoifl24.dev/guide/">Guide</a> &nbsp;·&nbsp;
