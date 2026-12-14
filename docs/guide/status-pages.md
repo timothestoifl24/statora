@@ -23,6 +23,7 @@ Status pages are public, need no login, and are built under **Status pages** in 
 - **Published**: unpublished pages return 404.
 - **Default page**: served at `/` as well.
 - **Page name under the logo**: with a logo, the page name sits under it. Switch this off when the logo already names the page; the name then stays in the browser tab and for screen readers. Without a logo the name is always shown. In the API this is `show_title`.
+- **Layout**: one column (the default) or two. With two columns the page gets wider and each group shows its components side by side. On screens narrower than 1100px the page keeps one column, so the uptime bars stay readable. In the API this is `columns` (`1` or `2`).
 - **Show "Powered by Statora"**: on by default; switch it off for a fully white-label page.
 
 The **View status page** button at the top of the editor opens the live page.

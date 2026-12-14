@@ -250,6 +250,55 @@ async def test_logo_puts_the_page_name_under_it(client, auth):
     assert '<div class="brand"><h1>Acme Status</h1></div>' in (await client.get("/s/logo")).text
 
 
+async def test_status_page_in_one_or_two_columns(client, auth):
+    page = (
+        await client.post("/api/v1/status-pages", json={"slug": "cols", "title": "Cols"}, headers=auth)
+    ).json()
+    assert page["columns"] == 1
+    assert '<main class="wrap">' in (await client.get("/s/cols")).text
+
+    patched = await client.patch(f"/api/v1/status-pages/{page['id']}", json={"columns": 2}, headers=auth)
+    assert patched.status_code == 200 and patched.json()["columns"] == 2
+    assert '<main class="wrap is-two">' in (await client.get("/s/cols")).text
+
+    for bad in (3, 0, None):
+        refused = await client.patch(
+            f"/api/v1/status-pages/{page['id']}", json={"columns": bad}, headers=auth
+        )
+        assert refused.status_code == 422, bad
+
+    # The settings form offers it and saves it.
+    await login(client)
+    form = (await client.get(f"/admin/pages/{page['id']}/settings")).text
+    assert 'name="columns"' in form and '<option value="2" selected>' in form
+    token = re.search(r'name="csrf_token" value="([^"]+)"', form).group(1)
+    await client.post(
+        f"/admin/pages/{page['id']}/settings",
+        data={
+            "csrf_token": token,
+            "slug": "cols",
+            "title": "Cols",
+            "accent_color": "#1f6feb",
+            "columns": "1",
+            "published": "on",
+        },
+        headers={"HX-Request": "true", "HX-Target": "app-modal-form"},
+    )
+    assert (await client.get(f"/api/v1/status-pages/{page['id']}", headers=auth)).json()["columns"] == 1
+
+
+async def test_summary_cached_before_columns_shows_one_column(client, auth):
+    await client.post(
+        "/api/v1/status-pages", json={"slug": "old-cols", "title": "Old", "columns": 2}, headers=auth
+    )
+    await client.get("/s/old-cols")  # fills the cache
+    key = cache.page_key("old-cols")
+    summary = await cache.get_json(key)
+    del summary["page"]["columns"]  # as written by the previous version
+    await cache.set_json(key, summary, 60)
+    assert '<main class="wrap">' in (await client.get("/s/old-cols")).text
+
+
 async def test_page_editor_links_to_public_page_and_incident_details_edit(client, auth):
     await make_user("editor", UserRole.EDITOR)
     page = (
