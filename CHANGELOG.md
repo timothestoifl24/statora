@@ -4,7 +4,16 @@ All notable changes to Statora are documented in this file. The format is based 
 
 Changes collect under the upcoming version while it's being developed, and you can try them with the [`beta` image](https://statora.timothestoifl24.dev/reference/images#beta-preview-of-the-next-release). The date is set when the version is released. Each section also appears in the matching [GitHub release](https://github.com/timothestoifl24/statora/releases).
 
-## [2.0.1] - Unreleased
+## [2.0.1] - 2026-12-22
+
+### Security
+
+- **Sign-in with LDAP direct bind:** an account is now identified by the directory's own spelling of its DN, not by the username as typed. Before, a user disabled in Statora could sign in again by changing the case of their username. If you use `bind_dn_template`, check for duplicate accounts after upgrading (usernames ending in `-2`).
+
+### Changed
+
+- **Documentation site:** `vite` is updated to 6.4.6, which fixes CVE-2026-140097. It is only used to build the site, not in the image.
+- **Development stack:** the ports in `docker-compose.dev.yml` are bound to `127.0.0.1`, so they aren't reachable from the network.
 
 ## [2.0.0] - 2026-12-14
 
