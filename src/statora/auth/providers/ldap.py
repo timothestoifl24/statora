@@ -84,7 +84,9 @@ def _authenticate_sync(cfg: LdapConfig, username: str, password: str) -> Externa
         elif "memberOf" in entry.entry_attributes:
             groups = [str(dn) for dn in entry["memberOf"].values]
         return ExternalIdentity(
-            external_id=user_dn,
+            # The directory's own spelling of the DN, not the one built from what the user typed,
+            # so differently-cased usernames can't map to separate Statora accounts.
+            external_id=entry.entry_dn,
             username=_first(entry, cfg.username_attr) or username,
             email=_first(entry, cfg.email_attr),
             display_name=_first(entry, cfg.name_attr),
